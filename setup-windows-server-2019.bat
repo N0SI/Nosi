@@ -12,11 +12,6 @@ set "SCRIPT_LOCAL=%PASTA_LOCAL%\setup.bat"
 set "TAREFA=PosFormatacao_Fase2"
 set "LOG=%PASTA_LOCAL%\log.txt"
 
-rem Chaves de licenca ORIGINAIS (opcional). Deixe vazio para pular a ativacao.
-rem Exemplo: set "CHAVE_WINDOWS=XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
-set "CHAVE_WINDOWS="
-set "CHAVE_OFFICE="
-
 rem Parametros de instalacao silenciosa (sem "Proximo"/"Concluir")
 set "ARGS_ADOBE=/sAll /rs /rps /msi /norestart /quiet EULA_ACCEPT=YES"
 set "ARGS_ULTRA=/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
@@ -178,32 +173,17 @@ rem Fecha a janela final "Tudo pronto" do Office, se ainda estiver aberta
 taskkill /im OfficeSetup*.exe /f >nul 2>&1
 
 rem ------------------------------------------------------------
+rem  Atalhos do Word, Excel e PowerPoint na Area de Trabalho
+rem ------------------------------------------------------------
+call :ATALHOS_OFFICE
+
+rem ------------------------------------------------------------
 rem  Ninite por ultimo: a versao gratuita ja instala sozinha (sem
 rem  "Proximo"). Roda em segundo plano para nao travar o script.
 rem ------------------------------------------------------------
 :NINITE
 if defined PASTA_FORMAT (
     call :EXECUTAR "!PASTA_FORMAT!" "*Ninite*" "Ninite 2026" "" "nowait"
-)
-
-rem ------------------------------------------------------------
-rem  Ativacao com chave original (somente se preenchida acima)
-rem ------------------------------------------------------------
-if defined CHAVE_WINDOWS (
-    echo Ativando o Windows com a chave informada...
-    cscript //nologo %SystemRoot%\System32\slmgr.vbs /ipk %CHAVE_WINDOWS% >> "%LOG%" 2>&1
-    cscript //nologo %SystemRoot%\System32\slmgr.vbs /ato >> "%LOG%" 2>&1
-)
-if defined CHAVE_OFFICE (
-    set "OSPP="
-    for %%P in ("%ProgramFiles%\Microsoft Office\Office16\OSPP.VBS" "%ProgramFiles(x86)%\Microsoft Office\Office16\OSPP.VBS") do if exist "%%~P" set "OSPP=%%~P"
-    if defined OSPP (
-        echo Ativando o Office com a chave informada...
-        cscript //nologo "!OSPP!" /inpkey:%CHAVE_OFFICE% >> "%LOG%" 2>&1
-        cscript //nologo "!OSPP!" /act >> "%LOG%" 2>&1
-    ) else (
-        echo AVISO: OSPP.VBS nao encontrado. Ative o Office entrando com a conta Microsoft.
-    )
 )
 
 :FIM
@@ -240,4 +220,34 @@ if not defined ACHOU (
     echo   AVISO: %~3 nao encontrado em %~1
     echo [%date% %time%] NAO encontrado: %~3 >> "%LOG%"
 )
+exit /b 0
+
+rem ============================================================
+rem  Sub-rotina: espera o Office terminar de instalar e cria os
+rem  atalhos do Word, Excel e PowerPoint na Area de Trabalho
+rem ============================================================
+:ATALHOS_OFFICE
+set "OFFICE_DIR="
+set /a ESPERA_OFFICE=0
+:PROCURA_OFFICE
+for %%P in ("%ProgramFiles%\Microsoft Office\root\Office16" "%ProgramFiles(x86)%\Microsoft Office\root\Office16" "%ProgramFiles%\Microsoft Office\Office16" "%ProgramFiles(x86)%\Microsoft Office\Office16") do (
+    if exist "%%~P\WINWORD.EXE" if exist "%%~P\EXCEL.EXE" if exist "%%~P\POWERPNT.EXE" set "OFFICE_DIR=%%~P"
+)
+if not defined OFFICE_DIR (
+    if !ESPERA_OFFICE! geq 180 (
+        echo   AVISO: Office nao encontrado apos 30 minutos. Atalhos nao criados.
+        echo [%date% %time%] Office nao encontrado - atalhos nao criados >> "%LOG%"
+        exit /b 0
+    )
+    if !ESPERA_OFFICE! equ 0 echo Aguardando o Office terminar de instalar para criar os atalhos...
+    set /a ESPERA_OFFICE+=1
+    timeout /t 10 /nobreak >nul
+    goto PROCURA_OFFICE
+)
+echo Criando atalhos do Word, Excel e PowerPoint na Area de Trabalho...
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$d=[Environment]::GetFolderPath('CommonDesktopDirectory'); $w=New-Object -ComObject WScript.Shell;" ^
+  "foreach($a in @(@('Word','WINWORD.EXE'),@('Excel','EXCEL.EXE'),@('PowerPoint','POWERPNT.EXE'))){" ^
+  "$l=$w.CreateShortcut((Join-Path $d ($a[0]+'.lnk'))); $l.TargetPath=Join-Path '!OFFICE_DIR!' $a[1]; $l.Save()}"
+echo [%date% %time%] Atalhos do Office criados >> "%LOG%"
 exit /b 0
