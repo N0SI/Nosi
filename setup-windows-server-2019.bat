@@ -12,6 +12,15 @@ set "SCRIPT_LOCAL=%PASTA_LOCAL%\setup.bat"
 set "TAREFA=PosFormatacao_Fase2"
 set "LOG=%PASTA_LOCAL%\log.txt"
 
+rem Chaves de licenca ORIGINAIS (opcional). Deixe vazio para pular a ativacao.
+rem Exemplo: set "CHAVE_WINDOWS=XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+set "CHAVE_WINDOWS="
+set "CHAVE_OFFICE="
+
+rem Parametros de instalacao silenciosa (sem "Proximo"/"Concluir")
+set "ARGS_ADOBE=/sAll /rs /rps /msi /norestart /quiet EULA_ACCEPT=YES"
+set "ARGS_ULTRA=/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+
 rem ============================================================
 rem  1) Garante que esta rodando como Administrador
 rem ============================================================
@@ -139,7 +148,7 @@ if not defined PASTA_FORMAT (
     goto OFFICE
 )
 
-call :EXECUTAR "!PASTA_FORMAT!" "*Adobe*"     "Adobe Reader"
+call :EXECUTAR "!PASTA_FORMAT!" "*Adobe*"     "Adobe Reader"  "%ARGS_ADOBE%"
 
 echo Copiando AnyDesk para a Area de Trabalho...
 set "ANYDESK_OK="
@@ -150,8 +159,7 @@ for %%F in ("!PASTA_FORMAT!\*AnyDesk*.exe") do (
 )
 if defined ANYDESK_OK (echo   AnyDesk copiado.) else (echo   AVISO: AnyDesk nao encontrado.)
 
-call :EXECUTAR "!PASTA_FORMAT!" "*Ninite*"    "Ninite 2026"
-call :EXECUTAR "!PASTA_FORMAT!" "*Ultra*"     "UltraViewer"
+call :EXECUTAR "!PASTA_FORMAT!" "*Ultra*"     "UltraViewer"   "%ARGS_ULTRA%"
 
 rem ------------------------------------------------------------
 rem  Pasta OFFICE
@@ -162,25 +170,59 @@ echo  Pasta office: !PASTA_OFFICE!
 echo ============================================================
 if not defined PASTA_OFFICE (
     echo ERRO: pasta "office" nao encontrada em %COMPARTILHAMENTO%
-    pause
-    goto FIM
+    goto NINITE
 )
+rem O instalador do Office (Click-to-Run) nao tem botao "Proximo": ele instala sozinho
 call :EXECUTAR "!PASTA_OFFICE!" "*OfficeSetup2024*" "Office 2024"
+rem Fecha a janela final "Tudo pronto" do Office, se ainda estiver aberta
+taskkill /im OfficeSetup*.exe /f >nul 2>&1
+
+rem ------------------------------------------------------------
+rem  Ninite por ultimo: a versao gratuita ja instala sozinha (sem
+rem  "Proximo"). Roda em segundo plano para nao travar o script.
+rem ------------------------------------------------------------
+:NINITE
+if defined PASTA_FORMAT (
+    call :EXECUTAR "!PASTA_FORMAT!" "*Ninite*" "Ninite 2026" "" "nowait"
+)
+
+rem ------------------------------------------------------------
+rem  Ativacao com chave original (somente se preenchida acima)
+rem ------------------------------------------------------------
+if defined CHAVE_WINDOWS (
+    echo Ativando o Windows com a chave informada...
+    cscript //nologo %SystemRoot%\System32\slmgr.vbs /ipk %CHAVE_WINDOWS% >> "%LOG%" 2>&1
+    cscript //nologo %SystemRoot%\System32\slmgr.vbs /ato >> "%LOG%" 2>&1
+)
+if defined CHAVE_OFFICE (
+    set "OSPP="
+    for %%P in ("%ProgramFiles%\Microsoft Office\Office16\OSPP.VBS" "%ProgramFiles(x86)%\Microsoft Office\Office16\OSPP.VBS") do if exist "%%~P" set "OSPP=%%~P"
+    if defined OSPP (
+        echo Ativando o Office com a chave informada...
+        cscript //nologo "!OSPP!" /inpkey:%CHAVE_OFFICE% >> "%LOG%" 2>&1
+        cscript //nologo "!OSPP!" /act >> "%LOG%" 2>&1
+    ) else (
+        echo AVISO: OSPP.VBS nao encontrado. Ative o Office entrando com a conta Microsoft.
+    )
+)
 
 :FIM
 echo.
 echo ============================================================
-echo  Concluido!
+echo  Concluido! Esta janela fecha sozinha em 30 segundos.
 echo ============================================================
 echo [%date% %time%] Fase 2 concluida >> "%LOG%"
-pause
+timeout /t 30 >nul
 exit /b 0
 
 rem ============================================================
 rem  Sub-rotina: executa o primeiro .exe/.msi que casar com o padrao
 rem  %1 = pasta   %2 = padrao   %3 = nome amigavel
+rem  %4 = parametros silenciosos   %5 = "nowait" para nao esperar
 rem ============================================================
 :EXECUTAR
+set "ESPERA=/wait"
+if /i "%~5"=="nowait" set "ESPERA="
 set "ACHOU="
 for %%F in ("%~1\%~2.exe" "%~1\%~2.msi") do (
     if not defined ACHOU (
@@ -188,9 +230,9 @@ for %%F in ("%~1\%~2.exe" "%~1\%~2.msi") do (
         echo Executando %~3: %%~nxF
         echo [%date% %time%] Executando %%~nxF >> "%LOG%"
         if /i "%%~xF"==".msi" (
-            start "" /wait msiexec /i "%%~fF"
+            start "" !ESPERA! msiexec /i "%%~fF" /qn /norestart
         ) else (
-            start "" /wait "%%~fF"
+            start "" !ESPERA! "%%~fF" %~4
         )
     )
 )
